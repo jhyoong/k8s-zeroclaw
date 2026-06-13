@@ -1,0 +1,25 @@
+# Apply this once before the overlays:  kubectl apply -f namespaces.yaml
+# (Kept separate from Kustomize so the namespace transformer never rewrites it.)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zeroclaw-1
+  labels:
+    app.kubernetes.io/part-of: zeroclaw
+    zeroclaw.tenant: inst-1
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zeroclaw-2
+  labels:
+    app.kubernetes.io/part-of: zeroclaw
+    zeroclaw.tenant: inst-2
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zeroclaw-3
+  labels:
+    app.kubernetes.io/part-of: zeroclaw
+    zeroclaw.tenant: inst-3

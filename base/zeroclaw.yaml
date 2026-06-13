@@ -1,0 +1,229 @@
+# ZeroClaw test base — shared-bot model: one Mattermost bot account is used by
+# every instance. Only channel_ids differs per instance and is patched in each
+# overlay (see overlays/<instance>/kustomization.yaml).
+#
+# Lines marked "# >>> SET" must be filled in. The shared bot account must be a
+# MEMBER of every Mattermost channel referenced by an instance for listening
+# to work.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: zeroclaw-secrets
+type: Opaque
+stringData:
+  # Same Mattermost bot token for all three instances (your chosen shared-bot model).
+  mm-bot-token: "mygcgau3wjdezcmr5xnkurhzbo"      # >>> SET
+  # API key for your internal LLM endpoint. Use a dummy value if the endpoint needs none.
+  llm-api-key: "sk-test"                # >>> SET
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zeroclaw
+  labels:
+    app.kubernetes.io/name: zeroclaw
+spec:
+  serviceName: zeroclaw
+  replicas: 1                       # single-user app: keep at 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: zeroclaw
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: zeroclaw
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000             # >>> assumes the binary runs fine as an arbitrary uid (it should; static Rust binary)
+        runAsGroup: 1000
+        fsGroup: 1000               # makes the PVC group-writable regardless of image uid
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Writes a complete config.toml onto the PVC before ZeroClaw starts.
+        # Seeds peer_groups with the Mattermost user ID for authorization.
+        - name: seed-config
+          image: busybox:1.36       # >>> mirror to Artifactory for the air-gapped move
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              mkdir -p /zeroclaw-data/.zeroclaw
+              # ZeroClaw v0.8.0 = config schema V3. A loadable config needs a provider,
+              # an agent that references it, and a risk profile, plus the channel + gateway.
+              cat > /zeroclaw-data/.zeroclaw/config.toml <<EOF
+              schema_version = 3
+
+              # Internal OpenAI-compatible LLM. The "custom" family requires uri.
+              [providers.models.custom.internal]
+              uri     = "${LLM_BASE_URL}"
+              model   = "${LLM_MODEL}"
+              api_key = "${LLM_API_KEY}"
+
+              # Risk profile the agent gates against.
+              [risk_profiles.default]
+              level = "supervised"
+
+              # The agent: one provider, one risk profile, bound to the
+              # Mattermost channel below via the "channels" array.
+              [agents.assistant]
+              model_provider = "custom.internal"
+              risk_profile   = "default"
+              channels       = ["mattermost.main"]
+
+              # Mattermost channel (shared bot account). channel_ids pins this
+              # instance to its own channel; the bot must be a member of it.
+              [channels.mattermost.main]
+              enabled       = true
+              url           = "${MM_URL}"
+              bot_token     = "${MM_BOT_TOKEN}"
+              channel_ids   = ["${MM_CHANNEL_ID}"]
+              mention_only  = false
+
+              # Peer group: authorizes the external user on the Mattermost channel.
+              # Without this, all messages are rejected as "unauthorized user".
+              [peer_groups.allowed]
+              channel        = "mattermost.main"
+              agents         = ["assistant"]
+              external_peers = ["${MM_ALLOWED_USER}"]
+
+              # Gateway / dashboard. 0.0.0.0 requires allow_public_bind.
+              [gateway]
+              host = "0.0.0.0"
+              port = 42617
+              allow_public_bind = true
+              require_pairing = false
+              EOF
+              echo "Seeded /zeroclaw-data/.zeroclaw/config.toml"
+              cat /zeroclaw-data/.zeroclaw/config.toml
+          env:
+            # Full base URL incl. scheme and /v1 path; used as the custom provider `uri`.
+            - name: LLM_BASE_URL
+              value: "http://192.168.50.5:8080/v1"   # >>> SET
+            - name: LLM_MODEL
+              value: "test-model3070"                # >>> SET
+            - name: MM_URL
+              value: "http://192.168.50.210:8065"     # >>> SET (your Mattermost server)
+            - name: MM_CHANNEL_ID
+              value: "REPLACE_CHANNEL_ID"                # overridden per instance in each overlay
+            - name: MM_ALLOWED_USER
+              value: "REPLACE_USER_ID"                   # overridden per instance in each overlay
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: zeroclaw-secrets
+                  key: llm-api-key
+            - name: MM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: zeroclaw-secrets
+                  key: mm-bot-token
+          volumeMounts:
+            - name: data
+              mountPath: /zeroclaw-data
+      containers:
+        - name: zeroclaw
+          # v0.8.0-debian is compiled WITHOUT the `channel-mattermost` feature
+          # (daemon logs "...compiled without `channel-mattermost`; skipping
+          # Mattermost." and silently ignores the channel). Use the non-debian
+          # build, which includes it.
+          image: docker.io/yoongjh/zeroclaw-mattermost:v0.8.0-mattermost
+          imagePullPolicy: IfNotPresent
+          args: ["daemon", "--verbose", "--log-level", "trace"]
+          env:
+            - name: HOME
+              value: "/zeroclaw-data"
+            - name: RUST_LOG
+              value: "debug"
+          ports:
+            - name: http
+              containerPort: 42617
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+            limits:
+              cpu: "1"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /zeroclaw-data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path   # dynamic provisioner (rancher.io/local-path)
+        resources:
+          requests:
+            storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zeroclaw
+  labels:
+    app.kubernetes.io/name: zeroclaw
+spec:
+  type: ClusterIP            # dashboard reachable in-cluster only; use port-forward to test
+  selector:
+    app.kubernetes.io/name: zeroclaw
+  ports:
+    - name: http
+      port: 42617
+      targetPort: http
+---
+# Separation: deny everything, then allow only same-namespace pods (so instances
+# cannot reach each other) plus egress to DNS, Mattermost, and the LLM endpoint.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zeroclaw-isolation
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    # Only pods in this instance's own namespace. (If your CNI subjects kubelet
+    # liveness probes to NetworkPolicy and pods go NotReady, add an ingress rule
+    # allowing your node CIDR on port 42617.)
+    - from:
+        - podSelector: {}
+  egress:
+    # DNS
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Mattermost server
+    - to:
+        - ipBlock:
+            cidr: 192.168.50.210/32          # >>> SET
+      ports:
+        - protocol: TCP
+          port: 8065
+    # Internal LLM endpoint (if it is in-cluster, replace ipBlock with a
+    # namespaceSelector/podSelector rule instead).
+    - to:
+        - ipBlock:
+            cidr: 192.168.50.5/32             # >>> SET
+      ports:
+        - protocol: TCP
+          port: 8080                               # >>> SET to your LLM port (e.g. 8000)

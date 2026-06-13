@@ -1,0 +1,28 @@
+# TEMPLATE — copy this directory to onboard a new instance:
+#   cp -r overlays/_template overlays/<instance>
+# then replace NAMESPACE and CHANNEL_ID below and apply.
+#
+# Shared-bot model: the Mattermost bot account (mm-bot-token) lives once in
+# base/zeroclaw.yaml and is reused by every instance. Only the channel this
+# instance listens on differs — the shared bot must be a member of it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: zeroclaw-NAMESPACE        # >>> SET (must match the namespace you create)
+resources:
+  - ../../base
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: zeroclaw
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: seed-config
+                env:
+                  - name: MM_CHANNEL_ID
+                    value: "REPLACE_CHANNEL_ID"   # >>> SET
+                  - name: MM_ALLOWED_USER
+                    value: "REPLACE_USER_ID"       # >>> SET (Mattermost user ID, e.g. 83ppkdt8dbd4dbsrcwq53jnoie)

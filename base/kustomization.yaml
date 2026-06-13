@@ -1,0 +1,6 @@
+# Base resources shared by every instance under overlays/.
+# Namespace is set per-instance by each overlay.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - zeroclaw.yaml

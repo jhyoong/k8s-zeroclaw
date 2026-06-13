@@ -1,0 +1,22 @@
+# Test instance 1 — shared bot, dedicated channel.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: zeroclaw-1
+resources:
+  - ../../base
+patches:
+  - patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: zeroclaw
+      spec:
+        template:
+          spec:
+            initContainers:
+              - name: seed-config
+                env:
+                  - name: MM_CHANNEL_ID
+                    value: "r7q34mh8y7fm9yx4drmbmdo3oy"
+                  - name: MM_ALLOWED_USER
+                    value: "83ppkdt8dbd4dbsrcwq53jnoie"
