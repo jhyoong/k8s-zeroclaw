@@ -1,4 +1,4 @@
-# Test instance 1 — shared bot, dedicated channel.
+# Test instance 1 — shared bot, DM channel (type=D).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: zeroclaw-1
@@ -17,6 +17,6 @@ patches:
               - name: seed-config
                 env:
                   - name: MM_CHANNEL_ID
-                    value: "r7q34mh8y7fm9yx4drmbmdo3oy"
+                    value: "chcnyjorui87zr57ts4tyz7xja"
                   - name: MM_ALLOWED_USER
                     value: "83ppkdt8dbd4dbsrcwq53jnoie"

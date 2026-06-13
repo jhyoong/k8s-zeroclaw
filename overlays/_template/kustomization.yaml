@@ -1,10 +1,12 @@
 # TEMPLATE — copy this directory to onboard a new instance:
 #   cp -r overlays/_template overlays/<instance>
-# then replace NAMESPACE and CHANNEL_ID below and apply.
+# then replace NAMESPACE, DM_CHANNEL_ID, and USER_ID below and apply.
 #
 # Shared-bot model: the Mattermost bot account (mm-bot-token) lives once in
-# base/zeroclaw.yaml and is reused by every instance. Only the channel this
-# instance listens on differs — the shared bot must be a member of it.
+# base/zeroclaw.yaml and is reused by every instance. Each instance is pinned
+# to the DM channel between the bot and the user (created via
+# POST /api/v4/channels/direct). Users message the bot directly instead of
+# using a dedicated channel.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: zeroclaw-NAMESPACE        # >>> SET (must match the namespace you create)
@@ -23,6 +25,6 @@ patches:
               - name: seed-config
                 env:
                   - name: MM_CHANNEL_ID
-                    value: "REPLACE_CHANNEL_ID"   # >>> SET
+                    value: "REPLACE_DM_CHANNEL_ID"  # >>> SET (DM channel ID from POST /api/v4/channels/direct)
                   - name: MM_ALLOWED_USER
-                    value: "REPLACE_USER_ID"       # >>> SET (Mattermost user ID, e.g. 83ppkdt8dbd4dbsrcwq53jnoie)
+                    value: "REPLACE_USER_ID"         # >>> SET (Mattermost user ID, e.g. 83ppkdt8dbd4dbsrcwq53jnoie)

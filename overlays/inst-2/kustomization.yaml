@@ -1,4 +1,4 @@
-# Instance 2 — user1, shared bot, dedicated channel.
+# Instance 2 — user1, shared bot, DM channel (type=D) instead of a dedicated channel.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: zeroclaw-2
@@ -17,6 +17,6 @@ patches:
               - name: seed-config
                 env:
                   - name: MM_CHANNEL_ID
-                    value: "gcshrfc49bf4tjrzt6abph55ow"
+                    value: "phqpgkwxe3ye58besqo1338kpa"
                   - name: MM_ALLOWED_USER
                     value: "8u71y9st7pdmbgw49gkhcmqioh"

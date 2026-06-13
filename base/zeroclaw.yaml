@@ -1,10 +1,9 @@
 # ZeroClaw test base — shared-bot model: one Mattermost bot account is used by
-# every instance. Only channel_ids differs per instance and is patched in each
-# overlay (see overlays/<instance>/kustomization.yaml).
+# every instance. Each instance is pinned to the DM channel between the bot and
+# the user. Only channel_ids (the DM channel ID) differs per instance and is
+# patched in each overlay (see overlays/<instance>/kustomization.yaml).
 #
-# Lines marked "# >>> SET" must be filled in. The shared bot account must be a
-# MEMBER of every Mattermost channel referenced by an instance for listening
-# to work.
+# Lines marked "# >>> SET" must be filled in.
 ---
 apiVersion: v1
 kind: Secret
@@ -77,7 +76,7 @@ spec:
               channels       = ["mattermost.main"]
 
               # Mattermost channel (shared bot account). channel_ids pins this
-              # instance to its own channel; the bot must be a member of it.
+              # instance to its DM channel with the user.
               [channels.mattermost.main]
               enabled       = true
               url           = "${MM_URL}"
@@ -117,7 +116,7 @@ spec:
             - name: LLM_MODEL
               value: "test-model"                # >>> SET
             - name: MM_URL
-              value: "http://<IP_ADDR>:<PORT>"     # >>> SET (your Mattermost server)
+              value: "http://<IP_ADDR>:8065"     # >>> SET (your Mattermost server)
             - name: MM_CHANNEL_ID
               value: "REPLACE_CHANNEL_ID"                # overridden per instance in each overlay
             - name: MM_ALLOWED_USER
@@ -230,7 +229,7 @@ spec:
             cidr: <IP_ADDR>/32          # >>> SET
       ports:
         - protocol: TCP
-          port: <PORT>                  # >>> SET
+          port: 8065                  # >>> SET
     # Internal LLM endpoint (if it is in-cluster, replace ipBlock with a
     # namespaceSelector/podSelector rule instead).
     - to:

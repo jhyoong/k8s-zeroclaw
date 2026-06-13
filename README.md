@@ -1,9 +1,9 @@
 # ZeroClaw on Kubernetes — multi-instance deployment
 
 This deploys **one isolated ZeroClaw instance per user**, each in its own namespace, with its
-own persistent state, its own Mattermost channel, and network isolation between instances. All
-instances share a single Mattermost bot account. Users are onboarded one at a time as they
-register.
+own persistent state, and network isolation between instances. All instances share a single
+Mattermost bot account. Users interact with the bot via **direct messages (DMs)** — no
+dedicated channels needed. Users are onboarded one at a time as they register.
 
 Image: `docker.io/yoongjh/zeroclaw-mattermost:v0.8.0-mattermost` (custom build with Mattermost
 channel support; the official `-debian` and non-debian images do NOT include it).
@@ -17,7 +17,7 @@ channel support; the official `-debian` and non-debian images do NOT include it)
 | Compute/state  | One StatefulSet (1 replica) + its own PVC per user              |
 | Namespace      | `zeroclaw-<N>` per instance                                     |
 | Identity       | **Shared** Mattermost bot account; user access controlled via `peer_groups` |
-| Conversation   | One Mattermost **channel** per user                             |
+| Conversation   | One Mattermost **DM** (direct message) per user                 |
 | Network        | NetworkPolicy: same-namespace ingress only; egress to DNS + Mattermost + LLM |
 
 Each instance is a single-user app — **never scale `replicas` above 1.**
@@ -73,7 +73,7 @@ curl -X POST "<MM_URL>/api/v4/bots" \
   -d '{"username": "system-bot", "display_name": "System Bot"}'
 ```
 
-2. Generate an access token for the bot:
+2. Generate an access token for the bot and note the bot's user ID (needed to create DM channels):
 
 ```bash
 # Get the bot's user ID first
@@ -89,63 +89,27 @@ curl -X POST "<MM_URL>/api/v4/users/<BOT_USER_ID>/tokens" \
 
 The response includes a `token` field — this is the `mm-bot-token` value for `base/zeroclaw.yaml`.
 
-### 2. Look up IDs you will need
-
-**Get a user's ID from their username:**
+### 2. Look up a user's ID
 
 ```bash
 curl -s "<MM_URL>/api/v4/users/username/<USERNAME>" \
   -H "Authorization: Bearer <BOT_TOKEN>" | jq '.id'
 ```
 
-**Get a channel's ID from its name:**
+### 3. Create a DM channel between the bot and the user
+
+Each instance is pinned to the DM channel between the shared bot and the user. Creating a
+DM channel is idempotent — if one already exists, the existing channel is returned.
 
 ```bash
-curl -s "<MM_URL>/api/v4/teams/<TEAM_ID>/channels/name/<CHANNEL_NAME>" \
-  -H "Authorization: Bearer <BOT_TOKEN>" | jq '.id'
-```
-
-To find the team ID first:
-
-```bash
-curl -s "<MM_URL>/api/v4/teams" \
-  -H "Authorization: Bearer <BOT_TOKEN>" | jq '.[].id, .[].name'
-```
-
-Alternatively, open the channel in the Mattermost web UI and click **View Info** — the channel
-ID is shown at the bottom of the info panel.
-
-### 3. Create a channel for the user
-
-```bash
-curl -X POST "<MM_URL>/api/v4/channels" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+curl -s -X POST "<MM_URL>/api/v4/channels/direct" \
+  -H "Authorization: Bearer <BOT_TOKEN>" \
   -H "Content-Type: application/json" \
-  -d '{
-    "team_id": "<TEAM_ID>",
-    "name": "zeroclaw-<USERNAME>",
-    "display_name": "ZeroClaw - <USERNAME>",
-    "type": "P"
-  }'
+  -d '["<BOT_USER_ID>", "<USER_ID>"]' | jq '.id'
 ```
 
-`type` can be `"O"` (public) or `"P"` (private). The response includes the channel `id`.
-
-### 4. Add the bot and the user to the channel
-
-```bash
-# Add the bot
-curl -X POST "<MM_URL>/api/v4/channels/<CHANNEL_ID>/members" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>" \
-  -H "Content-Type: application/json" \
-  -d '{"user_id": "<BOT_USER_ID>"}'
-
-# Add the user
-curl -X POST "<MM_URL>/api/v4/channels/<CHANNEL_ID>/members" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>" \
-  -H "Content-Type: application/json" \
-  -d '{"user_id": "<USER_ID>"}'
-```
+The returned `id` is the `MM_CHANNEL_ID` value for the instance overlay. No channel membership
+management is needed — both participants are automatically members of a DM channel.
 
 ---
 
@@ -179,12 +143,11 @@ with the Mattermost username.
 
 ### 1. Get the Mattermost IDs
 
-Get the **channel ID** and **user ID** as described in [Mattermost setup](#2-look-up-ids-you-will-need).
-If the channel does not exist yet, create one and add both the bot and the user to it
-(see [steps 3 and 4](#3-create-a-channel-for-the-user)).
+Get the **user ID** and create the **DM channel** as described in
+[Mattermost setup](#2-look-up-a-users-id) and [step 3](#3-create-a-dm-channel-between-the-bot-and-the-user).
 
 You need two values:
-- `MM_CHANNEL_ID` — the channel ID (26-character string)
+- `MM_CHANNEL_ID` — the DM channel ID (26-character string, from `POST /api/v4/channels/direct`)
 - `MM_ALLOWED_USER` — the user's Mattermost user ID (26-character string, **not** the username)
 
 ### 2. Create the namespace
@@ -201,7 +164,7 @@ cp -r overlays/_template overlays/inst-<N>
 
 Edit `overlays/inst-<N>/kustomization.yaml`:
 - `namespace: zeroclaw-<N>`
-- `MM_CHANNEL_ID` — the channel ID from step 1
+- `MM_CHANNEL_ID` — the DM channel ID from step 1
 - `MM_ALLOWED_USER` — the Mattermost user ID from step 1
 
 ### 4. Deploy
@@ -213,7 +176,7 @@ kubectl rollout status -n zeroclaw-<N> statefulset/zeroclaw
 
 ### 5. Verify
 
-See [Verifying an instance](#verifying-an-instance), then hand the user their channel.
+See [Verifying an instance](#verifying-an-instance), then tell the user to DM the bot directly.
 
 ---
 
@@ -234,7 +197,7 @@ kubectl port-forward -n zeroclaw-<N> svc/zeroclaw 42617:42617
 ```
 
 The container image is scratch-based (no shell, `cat`, `ls`, etc.). Use `zeroclaw` CLI commands
-for inspection. Then post a message in the user's Mattermost channel and confirm a reply.
+for inspection. Then have the user send a DM to the bot in Mattermost and confirm a reply.
 
 ---
 
@@ -246,15 +209,11 @@ kubectl delete namespace zeroclaw-<N>
 rm -r overlays/inst-<N>
 ```
 
-Then archive or delete the channel in Mattermost:
+The DM channel in Mattermost remains but becomes inert — no instance is polling it. Optionally
+delete it:
 
 ```bash
-# Archive (soft-delete)
-curl -X DELETE "<MM_URL>/api/v4/channels/<CHANNEL_ID>" \
-  -H "Authorization: Bearer <ADMIN_TOKEN>"
-
-# Or permanently delete
-curl -X POST "<MM_URL>/api/v4/channels/<CHANNEL_ID>/permanent-delete" \
+curl -X POST "<MM_URL>/api/v4/channels/<DM_CHANNEL_ID>/permanent-delete" \
   -H "Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
@@ -309,6 +268,7 @@ These have been verified on the running deployment:
   `HOME=/zeroclaw-data`. The binary reads it correctly.
 - **`runAsUser: 1000`** — works; the static Rust binary runs as an arbitrary UID.
 - **Mattermost channel key** — v0.8.0 uses `channel_ids = ["<id>"]` (array, not singular).
+  Works with DM channel IDs (type `D`) the same as regular channels.
 - **Channel -> agent binding** — `channels = ["mattermost.main"]` on the agent block works.
 - **User authorization** — uses `[peer_groups.<name>]` with `external_peers` containing the
   Mattermost user ID. The `allowed_users` field does NOT exist in this build.
