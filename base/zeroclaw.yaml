@@ -63,8 +63,11 @@ spec:
               api_key = "${LLM_API_KEY}"
 
               # Risk profile the agent gates against.
+              # auto_approve bypasses the text-based Mattermost approval flow
+              # for tools that users need without friction.
               [risk_profiles.default]
               level = "supervised"
+              auto_approve = ["file_write", "cron_add", "cron_list", "cron_remove", "cron_update", "cron_run"]
 
               # The agent: one provider, one risk profile, bound to the
               # Mattermost channel below via the "channels" array.
@@ -88,6 +91,15 @@ spec:
               channel        = "mattermost.main"
               agents         = ["assistant"]
               external_peers = ["${MM_ALLOWED_USER}"]
+
+              # Scheduler: enables the internal cron engine so the agent
+              # can create and manage recurring tasks at runtime.
+              [scheduler]
+              enabled             = true
+              catch_up_on_startup = true
+              max_concurrent      = 4
+              max_tasks           = 64
+              max_run_history     = 50
 
               # Gateway / dashboard. 0.0.0.0 requires allow_public_bind.
               [gateway]
