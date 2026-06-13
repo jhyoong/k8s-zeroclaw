@@ -56,7 +56,7 @@ zeroclaw-test/
 ## Mattermost setup
 
 All Mattermost API calls below use the bot token for authentication. Replace `<MM_URL>` with
-your Mattermost server address (e.g. `http://192.168.50.210:8065`) and `<BOT_TOKEN>` with
+your Mattermost server address (e.g. `http://<IP_ADDR>:<PORT>`) and `<BOT_TOKEN>` with
 the bot's access token.
 
 ### 1. Create a bot account (once)
@@ -154,15 +154,15 @@ curl -X POST "<MM_URL>/api/v4/channels/<CHANNEL_ID>/members" \
 Edit **`base/zeroclaw.yaml`** once. These values are shared by every instance:
 
 1. `storageClassName:` — set to your StorageClass (currently `local-path`).
-2. `LLM_BASE_URL` — your OpenAI-compatible endpoint, e.g. `http://192.168.50.5:8080/v1`.
-3. `LLM_MODEL` — your model ID, e.g. `test-model3070`.
-4. `MM_URL` — your Mattermost server, e.g. `http://192.168.50.210:8065`.
+2. `LLM_BASE_URL` — your OpenAI-compatible endpoint, e.g. `http://<IP_ADDR>:8080/v1`.
+3. `LLM_MODEL` — your model ID, e.g. `test-model`.
+4. `MM_URL` — your Mattermost server, e.g. `http://<IP_ADDR>:8065`.
 5. In the `zeroclaw-secrets` Secret:
    - `mm-bot-token` — the bot access token from [Mattermost setup](#1-create-a-bot-account-once).
    - `llm-api-key` — your LLM API key (use any non-empty value if the endpoint needs none).
 6. In the `zeroclaw-isolation` NetworkPolicy egress:
-   - Mattermost `ipBlock` — set the CIDR and port (e.g. `192.168.50.210/32`, port `8065`).
-   - LLM `ipBlock` — set the CIDR and port (e.g. `192.168.50.5/32`, port `8080`).
+   - Mattermost `ipBlock` — set the CIDR and port (e.g. `<IP_ADDR>/32`, port `8065`).
+   - LLM `ipBlock` — set the CIDR and port (e.g. `<IP_ADDR>/32`, port `8080`).
 
 Then validate the build for one example instance:
 

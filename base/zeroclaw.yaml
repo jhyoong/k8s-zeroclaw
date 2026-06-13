@@ -101,11 +101,11 @@ spec:
           env:
             # Full base URL incl. scheme and /v1 path; used as the custom provider `uri`.
             - name: LLM_BASE_URL
-              value: "http://192.168.50.5:8080/v1"   # >>> SET
+              value: "http://<IP_ADDR>:8080/v1"   # >>> SET
             - name: LLM_MODEL
-              value: "test-model3070"                # >>> SET
+              value: "test-model"                # >>> SET
             - name: MM_URL
-              value: "http://192.168.50.210:8065"     # >>> SET (your Mattermost server)
+              value: "http://<IP_ADDR>:<PORT>"     # >>> SET (your Mattermost server)
             - name: MM_CHANNEL_ID
               value: "REPLACE_CHANNEL_ID"                # overridden per instance in each overlay
             - name: MM_ALLOWED_USER
@@ -215,15 +215,15 @@ spec:
     # Mattermost server
     - to:
         - ipBlock:
-            cidr: 192.168.50.210/32          # >>> SET
+            cidr: <IP_ADDR>/32          # >>> SET
       ports:
         - protocol: TCP
-          port: 8065
+          port: <PORT>                  # >>> SET
     # Internal LLM endpoint (if it is in-cluster, replace ipBlock with a
     # namespaceSelector/podSelector rule instead).
     - to:
         - ipBlock:
-            cidr: 192.168.50.5/32             # >>> SET
+            cidr: <IP_ADDR>/32             # >>> SET
       ports:
         - protocol: TCP
           port: 8080                               # >>> SET to your LLM port (e.g. 8000)
